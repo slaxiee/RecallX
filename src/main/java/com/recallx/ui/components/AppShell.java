@@ -3,6 +3,8 @@ package com.recallx.ui.components;
 import com.recallx.MainApp;
 import com.recallx.model.Admin;
 import com.recallx.model.Student;
+import com.recallx.model.Subject;
+import com.recallx.model.Topic;
 import com.recallx.model.User;
 import com.recallx.ui.screens.*;
 import com.recallx.util.SessionManager;
@@ -130,7 +132,7 @@ public class AppShell extends BorderPane {
 
         Node view = switch (route) {
             case "Dashboard" -> new StudentDashboardView(this);
-            case "Subjects & Topics" -> new SubjectsTopicsView();
+            case "Subjects & Topics" -> new SubjectsTopicsView(this);
             case "Questions" -> new QuestionsView(this);
             case "Flashcards" -> new FlashcardsView();
             case "Study" -> new StudyHubView(this);
@@ -143,6 +145,19 @@ public class AppShell extends BorderPane {
             default -> new Label("Screen not found");
         };
         setContent(view);
+    }
+
+    public void navigateToQuestions(Subject subject, Topic topic) {
+        this.currentPage = "Questions";
+
+        navButtons.forEach((k, btn) -> {
+            btn.getStyleClass().remove("nav-btn-active");
+            if (k.equals("Questions")) {
+                btn.getStyleClass().add("nav-btn-active");
+            }
+        });
+
+        setContent(new QuestionsView(this, subject, topic));
     }
 
     public void setContent(Node view) {

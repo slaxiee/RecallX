@@ -4,6 +4,7 @@ import com.recallx.dao.StudyDAO;
 import com.recallx.model.Student;
 import com.recallx.model.Subject;
 import com.recallx.model.Topic;
+import com.recallx.ui.components.AppShell;
 import com.recallx.util.AlertUtil;
 import com.recallx.util.SessionManager;
 import com.recallx.util.ThemeManager;
@@ -18,13 +19,15 @@ import javafx.scene.layout.*;
 import java.util.concurrent.CompletableFuture;
 
 public class SubjectsTopicsView extends VBox {
+    private final AppShell shell;
     private final StudyDAO dao = new StudyDAO();
     private final Student student = (Student) SessionManager.getCurrentUser();
     private final ListView<Subject> subjectList = new ListView<>();
     private final TableView<Topic> topicTable = new TableView<>();
     private final Label rightHeader = new Label("Topics");
 
-    public SubjectsTopicsView() {
+    public SubjectsTopicsView(AppShell shell) {
+        this.shell = shell;
         ThemeManager.bindToRoot(this);
         boolean dark = ThemeManager.isDarkMode();
 
@@ -171,6 +174,28 @@ public class SubjectsTopicsView extends VBox {
         colCount.setPrefWidth(130);
         colCount.setCellValueFactory(c -> new SimpleStringProperty(String.valueOf(c.getValue().getQuestionCount())));
         colCount.setCellFactory(col -> new TableCell<>() {
+            private final Button pillBtn = new Button();
+
+            {
+                pillBtn.setCursor(Cursor.HAND);
+                pillBtn.setStyle(
+                        "-fx-background-color: #EEF2FF;" +
+                        "-fx-text-fill: #4F46E5;" +
+                        "-fx-font-weight: bold;" +
+                        "-fx-font-size: 11.5px;" +
+                        "-fx-padding: 3 10 3 10;" +
+                        "-fx-background-radius: 999;"
+                );
+
+                pillBtn.setOnAction(e -> {
+                    Topic clickedTopic = getTableView().getItems().get(getIndex());
+                    Subject selectedSubject = subjectList.getSelectionModel().getSelectedItem();
+                    if (clickedTopic != null && selectedSubject != null && shell != null) {
+                        shell.navigateToQuestions(selectedSubject, clickedTopic);
+                    }
+                });
+            }
+
             @Override
             protected void updateItem(String count, boolean empty) {
                 super.updateItem(count, empty);
@@ -178,16 +203,8 @@ public class SubjectsTopicsView extends VBox {
                     setGraphic(null);
                     setText(null);
                 } else {
-                    Label pill = new Label(count + ("1".equals(count) ? " item" : " items"));
-                    pill.setStyle(
-                            "-fx-background-color: #EEF2FF;" +
-                            "-fx-text-fill: #4F46E5;" +
-                            "-fx-font-weight: bold;" +
-                            "-fx-font-size: 11.5px;" +
-                            "-fx-padding: 3 10 3 10;" +
-                            "-fx-background-radius: 999;"
-                    );
-                    setGraphic(pill);
+                    pillBtn.setText(count + ("1".equals(count) ? " item" : " items"));
+                    setGraphic(pillBtn);
                     setText(null);
                 }
             }

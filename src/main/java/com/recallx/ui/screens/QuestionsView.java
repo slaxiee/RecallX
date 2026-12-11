@@ -4,6 +4,7 @@ import com.recallx.dao.StudyDAO;
 import com.recallx.model.Question;
 import com.recallx.model.Student;
 import com.recallx.model.Subject;
+import com.recallx.model.Topic;
 import com.recallx.ui.components.AppShell;
 import com.recallx.util.AlertUtil;
 import com.recallx.util.SessionManager;
@@ -29,10 +30,20 @@ public class QuestionsView extends VBox {
     private final ComboBox<String> statusBox = new ComboBox<>();
     private final Button filterBtn = new Button("Filter");
 
+    private Integer activeTopicId;
+    private final HBox activeTopicBanner = new HBox(8);
+    private final Label activeTopicLabel = new Label();
+
     public QuestionsView(AppShell shell) {
+        this(shell, null, null);
+    }
+
+    public QuestionsView(AppShell shell, Subject preselectedSubject, Topic preselectedTopic) {
         ThemeManager.bindToRoot(this);
         boolean dark = ThemeManager.isDarkMode();
         String textMuted = dark ? "#94A3B8" : "#64748B";
+
+        this.activeTopicId = (preselectedTopic != null) ? preselectedTopic.getTopicId() : null;
 
         setSpacing(20);
         setPadding(new Insets(6, 10, 28, 10));
@@ -67,6 +78,13 @@ public class QuestionsView extends VBox {
         subjectBox.getItems().add(allSub);
         subjectBox.getSelectionModel().selectFirst();
         subjectBox.setPrefWidth(180);
+        subjectBox.setOnAction(e -> {
+            // Clear topic lock if the user manually switches to a different subject
+            Subject chosen = subjectBox.getValue();
+            if (preselectedSubject != null && chosen != null && chosen.getSubjectId() != preselectedSubject.getSubjectId()) {
+                clearTopicFilter(false);
+            }
+        });
 
         diffBox.getItems().addAll("All", "Easy", "Medium", "Hard");
         diffBox.getSelectionModel().selectFirst();
@@ -83,6 +101,33 @@ public class QuestionsView extends VBox {
         HBox filterBar = new HBox(10, searchField, subjectBox, diffBox, statusBox, filterBtn);
         filterBar.getStyleClass().add("card");
         filterBar.setAlignment(Pos.CENTER_LEFT);
+
+        // --- ACTIVE TOPIC PILL BANNER ---
+        activeTopicBanner.setAlignment(Pos.CENTER_LEFT);
+        activeTopicLabel.setStyle(
+                "-fx-background-color: #EEF2FF;" +
+                "-fx-text-fill: #4F46E5;" +
+                "-fx-font-weight: bold;" +
+                "-fx-font-size: 12px;" +
+                "-fx-padding: 4 12 4 12;" +
+                "-fx-background-radius: 999;"
+        );
+
+        Button clearTopicBtn = new Button("✕ Show all topics");
+        clearTopicBtn.getStyleClass().add("btn-secondary");
+        clearTopicBtn.setCursor(Cursor.HAND);
+        clearTopicBtn.setStyle("-fx-font-size: 11.5px; -fx-padding: 4 10 4 10;");
+        clearTopicBtn.setOnAction(e -> clearTopicFilter(true));
+
+        activeTopicBanner.getChildren().addAll(activeTopicLabel, clearTopicBtn);
+        if (preselectedTopic != null) {
+            activeTopicLabel.setText("Lesson: " + preselectedTopic.getTitle());
+            activeTopicBanner.setVisible(true);
+            activeTopicBanner.setManaged(true);
+        } else {
+            activeTopicBanner.setVisible(false);
+            activeTopicBanner.setManaged(false);
+        }
 
         // --- TABLE CARD ---
         VBox tableCard = new VBox(12);
@@ -232,12 +277,15 @@ public class QuestionsView extends VBox {
         });
 
         table.getColumns().addAll(cQ, cTopic, cDiff, cStat, cAct);
-        tableCard.getChildren().add(table);
+        tableCard.getChildren().addAll(activeTopicBanner, table);
 
         getChildren().addAll(top, filterBar, tableCard);
 
         // --- INITIAL ASYNC LOAD (SUBJECTS + QUESTIONS IN PARALLEL) ---
         int studentId = student.getUserId();
+        Integer initialSubId = (preselectedSubject != null) ? preselectedSubject.getSubjectId() : null;
+        Integer initialTopicId = this.activeTopicId;
+
         CompletableFuture<List<Subject>> subjectsFuture = CompletableFuture.supplyAsync(() -> {
             try {
                 return dao.getSubjectsByStudent(studentId);
@@ -248,18 +296,26 @@ public class QuestionsView extends VBox {
 
         CompletableFuture<List<Question>> questionsFuture = CompletableFuture.supplyAsync(() -> {
             try {
-                return dao.getQuestions(studentId, null, null, "All", "All", "");
+                return dao.getQuestions(studentId, initialSubId, initialTopicId, "All", "All", "");
             } catch (Exception ex) {
                 throw new RuntimeException(ex);
             }
         });
 
-        subjectsFuture.thenAccept(subjects -> Platform.runLater(() -> subjectBox.getItems().addAll(subjects)));
+        subjectsFuture.thenAccept(subjects -> Platform.runLater(() -> {
+            subjectBox.getItems().addAll(subjects);
+            if (preselectedSubject != null) {
+                subjects.stream()
+                        .filter(s -> s.getSubjectId() == preselectedSubject.getSubjectId())
+                        .findFirst()
+                        .ifPresent(subjectBox::setValue);
+            }
+        }));
 
         questionsFuture.thenAccept(questions -> Platform.runLater(() -> {
             table.getItems().setAll(questions);
             if (questions.isEmpty()) {
-                table.setPlaceholder(new Label("No questions found. Click \"+ New question\" to add one."));
+                table.setPlaceholder(new Label("No questions found for this lesson. Click \"+ New question\" to add one."));
             }
         })).exceptionally(ex -> {
             Platform.runLater(() -> AlertUtil.error("Error", ex.getCause().getMessage()));
@@ -267,9 +323,19 @@ public class QuestionsView extends VBox {
         });
     }
 
+    private void clearTopicFilter(boolean shouldRefresh) {
+        this.activeTopicId = null;
+        activeTopicBanner.setVisible(false);
+        activeTopicBanner.setManaged(false);
+        if (shouldRefresh) {
+            refresh();
+        }
+    }
+
     private void refresh() {
         Subject selSub = subjectBox.getValue();
         Integer subId = (selSub != null && selSub.getSubjectId() > 0) ? selSub.getSubjectId() : null;
+        Integer topicId = this.activeTopicId;
         String diff = diffBox.getValue();
         String status = statusBox.getValue();
         String keyword = searchField.getText();
@@ -280,7 +346,7 @@ public class QuestionsView extends VBox {
 
         CompletableFuture.supplyAsync(() -> {
             try {
-                return dao.getQuestions(studentId, subId, null, diff, status, keyword);
+                return dao.getQuestions(studentId, subId, topicId, diff, status, keyword);
             } catch (Exception ex) {
                 throw new RuntimeException(ex);
             }
